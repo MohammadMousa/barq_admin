@@ -1,0 +1,8 @@
+name: barq-admin
+services:
+  portal:
+    build: .
+    container_name: barq-portal
+    ports:
+      - "127.0.0.1:5001:80"
+    restart: unless-stopped
