@@ -4,11 +4,18 @@ import 'package:flutter/material.dart';
 import '../common.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.api, required this.onSignedIn, required this.onToggleLanguage});
+  const LoginPage({
+    super.key,
+    required this.api,
+    required this.onSignedIn,
+    required this.onToggleLanguage,
+    required this.onToggleTheme,
+  });
 
   final Api api;
   final Future<void> Function(String token) onSignedIn;
   final VoidCallback onToggleLanguage;
+  final VoidCallback onToggleTheme;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -57,21 +64,12 @@ class _LoginPageState extends State<LoginPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Center(
-                  child: Container(
-                    width: 96,
-                    height: 96,
-                    decoration: BoxDecoration(color: colours.primary, shape: BoxShape.circle),
-                    child: Icon(Icons.bolt, size: 56, color: colours.onPrimary),
-                  ),
-                ),
+                const Center(child: BarqBolt(size: 88)),
                 const SizedBox(height: 16),
                 Text(
                   tr(context, 'Barq', 'برق'),
                   textAlign: TextAlign.center,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.bold, color: colours.primary),
+                  style: Theme.of(context).textTheme.displaySmall,
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -108,7 +106,17 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 const SizedBox(height: 16),
                 FilledButton(onPressed: _busy ? null : _submit, child: Text(tr(context, 'Sign in', 'دخول'))),
-                TextButton(onPressed: widget.onToggleLanguage, child: Text(S.of(context).language)),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    TextButton(onPressed: widget.onToggleLanguage, child: Text(S.of(context).language)),
+                    IconButton(
+                      tooltip: tr(context, 'Dark mode', 'الوضع الداكن'),
+                      onPressed: widget.onToggleTheme,
+                      icon: Icon(Theme.of(context).brightness == Brightness.dark ? Icons.light_mode : Icons.dark_mode),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),

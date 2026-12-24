@@ -60,7 +60,7 @@ class _DriversPageState extends State<DriversPage> {
         ),
         Expanded(
           child: Loader<List<dynamic>>(
-            key: ValueKey(_path),
+            reloadKey: _path,
             load: () async => await widget.api.get(_path) as List<dynamic>,
             builder: (context, rows, reload) => SingleChildScrollView(
               child: DataList(
@@ -82,7 +82,7 @@ class _DriversPageState extends State<DriversPage> {
                       d['plate'],
                       driverStatus(context, d['status']),
                       d['online'] == 1 || d['online'] == true
-                          ? const Icon(Icons.circle, size: 12, color: Colors.green)
+                          ? Icon(Icons.circle, size: 12, color: context.tokens.go)
                           : '',
                       count(d['completedTrips']),
                     ],
@@ -310,11 +310,18 @@ class DriverPage extends StatelessWidget {
     final required = type['required'] == true || type['required'] == 1;
     final name = localName(context, type) + (required ? '' : ' (${s.optional})');
     if (sent == null) return [name, s.docMissing, '', ''];
-    final status = switch (sent['status']) {
-      'APPROVED' => s.docApproved,
-      'REJECTED' => '${s.docRejected}${sent['note'] == null ? '' : ': ${sent['note']}'}',
-      _ => s.docPending,
-    };
+    final status = StatusChip(
+      switch (sent['status']) {
+        'APPROVED' => s.docApproved,
+        'REJECTED' => '${s.docRejected}${sent['note'] == null ? '' : ': ${sent['note']}'}',
+        _ => s.docPending,
+      },
+      kind: switch (sent['status']) {
+        'APPROVED' => 'ok',
+        'REJECTED' => 'bad',
+        _ => 'warn',
+      },
+    );
     Future<void> review(String verdict) async {
       String? note;
       if (verdict == 'REJECTED') {
@@ -323,10 +330,21 @@ class DriverPage extends StatelessWidget {
         note = answer['note'] as String;
       }
       if (!context.mounted) return;
-      await run(
+      final done = await run(
         context,
         () => api.post('/api/admin/documents/${sent['id']}/review', {'status': verdict, 'note': note}),
       );
+      if (done && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              verdict == 'APPROVED'
+                  ? tr(context, 'Document approved. The driver was notified.', 'تم اعتماد المستند وتم إشعار السائق.')
+                  : tr(context, 'Document rejected. The driver was notified.', 'تم رفض المستند وتم إشعار السائق.'),
+            ),
+          ),
+        );
+      }
       await reload();
     }
 
@@ -342,16 +360,18 @@ class DriverPage extends StatelessWidget {
             icon: const Icon(Icons.visibility),
             onPressed: () => showDocument(context, api, sent),
           ),
-          IconButton(
-            tooltip: tr(context, 'Approve', 'اعتماد'),
-            icon: const Icon(Icons.check, color: Colors.green),
-            onPressed: () => review('APPROVED'),
-          ),
-          IconButton(
-            tooltip: tr(context, 'Reject', 'رفض'),
-            icon: const Icon(Icons.close, color: Colors.red),
-            onPressed: () => review('REJECTED'),
-          ),
+          if (sent['status'] != 'APPROVED')
+            IconButton(
+              tooltip: tr(context, 'Approve', 'اعتماد'),
+              icon: Icon(Icons.check_circle, color: context.tokens.ok),
+              onPressed: () => review('APPROVED'),
+            ),
+          if (sent['status'] != 'REJECTED')
+            IconButton(
+              tooltip: tr(context, 'Reject', 'رفض'),
+              icon: Icon(Icons.cancel, color: context.tokens.danger),
+              onPressed: () => review('REJECTED'),
+            ),
         ],
       ),
     ];

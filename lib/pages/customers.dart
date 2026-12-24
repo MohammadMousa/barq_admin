@@ -37,7 +37,7 @@ class _CustomersPageState extends State<CustomersPage> {
         ),
         Expanded(
           child: Loader<List<dynamic>>(
-            key: ValueKey(_path),
+            reloadKey: _path,
             load: () async => await widget.api.get(_path) as List<dynamic>,
             builder: (context, rows, reload) => SingleChildScrollView(
               child: DataList(

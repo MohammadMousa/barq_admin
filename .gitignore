@@ -53,3 +53,8 @@ app.*.map.json
 /CLAUDE.local.md
 /to_*_AI_*
 /ai-coordination/
+
+# Local demo setup
+/docker-compose.demo.yml
+/scripts/deploy-demo.sh
+/web/config.demo.json

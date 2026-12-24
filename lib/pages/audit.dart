@@ -12,7 +12,10 @@ class AuditPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Loader<List<dynamic>>(
-      load: () async => await api.get('/api/admin/audit') as List<dynamic>,
+      load: () async {
+        await _loadDocumentNames(api);
+        return await api.get('/api/admin/audit') as List<dynamic>;
+      },
       builder: (context, rows, reload) => SingleChildScrollView(
         child: DataList(
           columns: [
@@ -76,6 +79,7 @@ String auditAction(BuildContext context, Object? action) {
 
 /// The details in words: ids replaced by names (the server sends them), setting keys by their labels.
 String auditDetails(BuildContext context, Map<String, dynamic> entry) {
+  if (entry.containsKey('subjectType')) return _structuredDetails(context, entry);
   final details = '${entry['details'] ?? ''}';
   if (entry['stars'] != null) {
     return tr(
@@ -107,3 +111,39 @@ List<Map<String, dynamic>> _newestFirst(List<dynamic> rows) =>
 /// does not scramble the sentence.
 String _name(BuildContext context, Object? name) =>
     '${Localizations.localeOf(context).languageCode == 'ar' ? '\u2067' : '\u2066'}$name\u2069';
+
+/// Rows with their own fields: who or what it was about, an amount, and a note a person wrote.
+String _structuredDetails(BuildContext context, Map<String, dynamic> entry) {
+  final type = '${entry['subjectType'] ?? ''}';
+  final note = '${entry['note'] ?? ''}';
+  final parts = <String>[];
+  if (type == 'SETTING' && note.isNotEmpty) {
+    parts.add(settingName(context, note));
+  } else {
+    if (entry['subject'] != null) {
+      parts.add(_name(context, entry['subject']));
+    } else if (type == 'PAYMENT' || type == 'TRIP' || type == 'RATING') {
+      final label = switch (type) {
+        'PAYMENT' => tr(context, 'Payment', 'دفعة'),
+        'TRIP' => tr(context, 'Trip', 'رحلة'),
+        _ => tr(context, 'Rating', 'تقييم'),
+      };
+      parts.add('$label ${isolateLtr('#${entry['subjectId']}')}');
+    }
+    if (type == 'DRIVER' && '${entry['action']}'.startsWith('DOCUMENT_') && note.isNotEmpty) {
+      parts.add(documentName(context, note));
+    } else if (note.isNotEmpty) {
+      parts.add(note);
+    }
+  }
+  if (entry['amount'] != null) parts.add(isolateLtr(money(entry['amount'], '${entry['currency'] ?? ''}')));
+  return parts.join(' · ');
+}
+
+/// The document types' names as this deployment words them, for the shared [documentName].
+Future<void> _loadDocumentNames(Api api) async {
+  final config = await api.get('/api/public/config') as Map<String, dynamic>;
+  for (final d in (config['documentTypes'] as List? ?? []).cast<Map<String, dynamic>>()) {
+    serverDocumentNames['${d['key']}'] = {'en': '${d['nameEn']}', 'ar': '${d['nameAr']}'};
+  }
+}

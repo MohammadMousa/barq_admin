@@ -16,6 +16,49 @@ String driverStatus(BuildContext context, Object? status) => switch (status) {
   _ => '$status',
 };
 
+/// The shared dashboard theme, plus the compact tables only this app has.
+ThemeData appTheme(Brightness brightness) {
+  final base = barqTheme(BarqKind.portal, brightness);
+  final tokens = base.extension<BarqTokens>()!;
+  return base.copyWith(
+    appBarTheme: base.appBarTheme.copyWith(centerTitle: false),
+    dataTableTheme: DataTableThemeData(
+      headingRowColor: WidgetStatePropertyAll(tokens.soft),
+      headingTextStyle: base.textTheme.labelLarge?.copyWith(color: tokens.muted),
+      headingRowHeight: 40,
+      dataRowMinHeight: 40,
+      dataRowMaxHeight: 48,
+    ),
+  );
+}
+
+/// A small outlined label for a status; [kind] picks the colour: ok, warn, bad or neutral.
+class StatusChip extends StatelessWidget {
+  const StatusChip(this.text, {super.key, this.kind = 'neutral'});
+
+  final String text;
+  final String kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final colour = switch (kind) {
+      'ok' => tokens.ok,
+      'warn' => tokens.warn,
+      'bad' => tokens.danger,
+      _ => tokens.muted,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(color: colour),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(text, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: colour)),
+    );
+  }
+}
+
 /// Keeps a number, an amount or a date in its own left-to-right run, so Arabic text around it does not
 /// move its minus sign or currency to the wrong side.
 String isolateLtr(String text) => '\u2066$text\u2069';
@@ -24,11 +67,14 @@ final _figure = RegExp(r'^[-+]?[\d,.]+( [A-Z]{3})?%?$|^\d{4}-\d\d-\d\d( \d\d:\d\
 
 /// Loads something, shows it, and reloads on request. [every] keeps a monitoring page fresh.
 class Loader<T> extends StatefulWidget {
-  const Loader({super.key, required this.load, required this.builder, this.every});
+  const Loader({super.key, required this.load, required this.builder, this.every, this.reloadKey});
 
   final Future<T> Function() load;
   final Widget Function(BuildContext context, T data, Future<void> Function() reload) builder;
   final Duration? every;
+
+  /// When this changes the data is loaded again; the old data stays on screen meanwhile.
+  final Object? reloadKey;
 
   @override
   State<Loader<T>> createState() => _LoaderState<T>();
@@ -38,6 +84,7 @@ class _LoaderState<T> extends State<Loader<T>> {
   T? _data;
   Object? _error;
   int _no = 0;
+  bool _loading = true;
   Timer? _timer;
 
   @override
@@ -48,6 +95,12 @@ class _LoaderState<T> extends State<Loader<T>> {
   }
 
   @override
+  void didUpdateWidget(Loader<T> old) {
+    super.didUpdateWidget(old);
+    if (old.reloadKey != widget.reloadKey) _load();
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
     super.dispose();
@@ -55,6 +108,7 @@ class _LoaderState<T> extends State<Loader<T>> {
 
   Future<void> _load() async {
     final number = ++_no;
+    if (_data != null && mounted) setState(() => _loading = true);
     try {
       final data = await widget.load();
       // An older answer must not overwrite a newer one.
@@ -62,10 +116,16 @@ class _LoaderState<T> extends State<Loader<T>> {
         setState(() {
           _data = data;
           _error = null;
+          _loading = false;
         });
       }
     } on ApiException catch (e) {
-      if (mounted && number == _no) setState(() => _error = e);
+      if (mounted && number == _no) {
+        setState(() {
+          _error = e;
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -86,13 +146,18 @@ class _LoaderState<T> extends State<Loader<T>> {
     }
     return Column(
       children: [
+        SizedBox(height: 2, child: _loading ? const LinearProgressIndicator() : null),
         // Old data stays on screen when a refresh fails, and says so.
         if (_error != null)
           Container(
             width: double.infinity,
-            color: Colors.orange.shade200,
+            color: Theme.of(context).colorScheme.errorContainer,
             padding: const EdgeInsets.all(4),
-            child: Text(errorText(context, _error!), textAlign: TextAlign.center),
+            child: Text(
+              errorText(context, _error!),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+            ),
           ),
         Expanded(child: widget.builder(context, data, _load)),
       ],
@@ -112,11 +177,24 @@ Future<bool> run(BuildContext context, Future<void> Function() action) async {
 }
 
 class DataList extends StatelessWidget {
-  const DataList({super.key, required this.columns, required this.rows, this.onTap});
+  const DataList({
+    super.key,
+    required this.columns,
+    required this.rows,
+    this.onTap,
+    this.numeric = const {},
+    this.stretch = true,
+  });
 
   final List<String> columns;
   final List<List<Object?>> rows;
   final void Function(int index)? onTap;
+
+  /// Columns holding figures: aligned to the end of the row (right in English, left in Arabic).
+  final Set<int> numeric;
+
+  /// Spread the columns over the whole width; otherwise the table is as wide as its content.
+  final bool stretch;
 
   @override
   Widget build(BuildContext context) {
@@ -130,10 +208,13 @@ class DataList extends StatelessWidget {
       builder: (context, constraints) => SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: constraints.maxWidth),
+          constraints: BoxConstraints(minWidth: stretch ? constraints.maxWidth : 0),
           child: DataTable(
             showCheckboxColumn: false,
-            columns: [for (final c in columns) DataColumn(label: Text(c))],
+            columns: [
+              for (var i = 0; i < columns.length; i++)
+                DataColumn(label: Text(columns[i]), numeric: numeric.contains(i)),
+            ],
             rows: [
               for (var i = 0; i < rows.length; i++)
                 DataRow(
@@ -207,16 +288,19 @@ class Field {
 }
 
 /// Asks for several values at once. Returns null when cancelled.
-Future<Map<String, Object>?> askForm(BuildContext context, String title, List<Field> fields) =>
+Future<Map<String, Object>?> askForm(BuildContext context, String title, List<Field> fields, {String? action}) =>
     showDialog<Map<String, Object>>(
       context: context,
-      builder: (_) => _FormDialog(title: title, fields: fields),
+      builder: (_) => _FormDialog(title: title, fields: fields, action: action),
     );
 
 class _FormDialog extends StatefulWidget {
-  const _FormDialog({required this.title, required this.fields});
+  const _FormDialog({required this.title, required this.fields, this.action});
 
   final String title;
+
+  /// The text of the confirming button; "Save" when null.
+  final String? action;
   final List<Field> fields;
 
   @override
@@ -272,7 +356,7 @@ class _FormDialogState extends State<_FormDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(S.of(context).cancel)),
-        FilledButton(onPressed: _done, child: Text(S.of(context).save)),
+        FilledButton(onPressed: _done, child: Text(widget.action ?? S.of(context).save)),
       ],
     );
   }

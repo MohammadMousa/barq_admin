@@ -19,7 +19,7 @@ class _FinancePageState extends State<FinancePage> {
   @override
   Widget build(BuildContext context) {
     return Loader<Map<String, dynamic>>(
-      key: ValueKey(_range),
+      reloadKey: _range,
       load: () async => await widget.api.get('/api/admin/finance${DateFilter.query(_range)}') as Map<String, dynamic>,
       builder: (context, data, reload) {
         final currency = '${data['currency']}';

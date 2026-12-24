@@ -132,7 +132,7 @@ class _TripsPageState extends State<TripsPage> {
                     ),
                     Expanded(
                       child: Loader<List<dynamic>>(
-                        key: ValueKey(_path),
+                        reloadKey: _path,
                         every: const Duration(seconds: 10),
                         load: () async => await widget.api.get(_path) as List<dynamic>,
                         builder: (context, rows, reload) =>

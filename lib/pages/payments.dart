@@ -24,6 +24,31 @@ class PaymentsPage extends StatelessWidget {
     };
   }
 
+  /// A card or wallet brand as the provider names it, written for the language.
+  String _brand(BuildContext context, Object? brand) {
+    final text = '${brand ?? ''}'.trim();
+    return switch (text.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '')) {
+      '' => '',
+      'visa' => 'Visa',
+      'mastercard' || 'master' => 'Mastercard',
+      'visa/master' => 'Visa / Mastercard',
+      'mada' => tr(context, 'mada', 'مدى'),
+      'applepay' => 'Apple Pay',
+      'amex' || 'americanexpress' => 'American Express',
+      _ => text,
+    };
+  }
+
+  String _kind(Map<String, dynamic> p) {
+    if ((p['needsRefund'] == true || p['needsRefund'] == 1) && p['status'] == 'PAID') return 'bad';
+    return switch (p['status']) {
+      'PAID' => 'ok',
+      'PROCESSING' || 'INITIATED' => 'warn',
+      'FAILED' => 'bad',
+      _ => 'neutral',
+    };
+  }
+
   /// The end of a long provider reference; the whole one is in the tooltip.
   Widget _reference(Object? reference) {
     final full = '${reference ?? ''}';
@@ -43,7 +68,7 @@ class PaymentsPage extends StatelessWidget {
       Field('amount', tr(context, 'Amount (${p['currency']})', 'المبلغ (${p['currency']})'), left),
       Field('chargeDriver', tr(context, 'Take it back from the driver', 'خصمه من السائق'), false),
       Field('reason', tr(context, 'Reason', 'السبب'), ''),
-    ]);
+    ], action: tr(context, 'Refund', 'رد المبلغ'));
     if (answer == null || !context.mounted) return;
     final amount = num.tryParse(westernDigits(answer['amount'] as String));
     if (amount == null) return;
@@ -82,6 +107,7 @@ class PaymentsPage extends StatelessWidget {
         'لم تؤكد شركة الدفع رد ${isolateLtr(money(refund['amount'], currency))}. تحقق من لوحتها أولًا.',
       ),
       [Field('succeeded', tr(context, 'The money was sent back', 'تم رد المبلغ'), false)],
+      action: tr(context, 'Resolve', 'حسم'),
     );
     if (answer == null || !context.mounted) return;
     await run(
@@ -89,6 +115,17 @@ class PaymentsPage extends StatelessWidget {
       () => api.post('/api/admin/refunds/${refund['id']}/resolve', {'succeeded': answer['succeeded']}),
     );
     await reload();
+  }
+
+  Widget _action(BuildContext context, Map<String, dynamic> p, Future<void> Function() reload) {
+    final pending = (p['refunds'] as List).any((f) => f['status'] == 'PENDING');
+    if (pending) {
+      return TextButton(onPressed: () => _open(context, p, reload), child: Text(tr(context, 'Resolve', 'حسم')));
+    }
+    if (p['status'] == 'PAID' || p['status'] == 'PARTIALLY_REFUNDED') {
+      return TextButton(onPressed: () => _open(context, p, reload), child: Text(tr(context, 'Refund', 'رد المبلغ')));
+    }
+    return const SizedBox();
   }
 
   @override
@@ -101,7 +138,6 @@ class PaymentsPage extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(tr(context, 'Press a paid payment to refund it.', 'اضغط على دفعة مدفوعة لردّها.')),
             DataList(
               columns: [
                 tr(context, 'Date', 'التاريخ'),
@@ -113,6 +149,7 @@ class PaymentsPage extends StatelessWidget {
                 tr(context, 'Refunded', 'المسترد'),
                 tr(context, 'Status', 'الحالة'),
                 tr(context, 'Provider reference', 'مرجع شركة الدفع'),
+                '',
               ],
               rows: [
                 for (final p in payments)
@@ -121,11 +158,15 @@ class PaymentsPage extends StatelessWidget {
                     p['tripId'],
                     p['customerName'],
                     p['driverName'],
-                    paymentName(context, p['provider']),
+                    [
+                      paymentName(context, p['provider']),
+                      _brand(context, p['brand']),
+                    ].where((t) => t.isNotEmpty).map(isolate).join(' · '),
                     money(p['amount'], '${p['currency']}'),
                     money(p['refunded'], '${p['currency']}'),
-                    _status(context, p),
+                    StatusChip(_status(context, p), kind: _kind(p)),
                     _reference(p['providerRef']),
+                    _action(context, p, reload),
                   ],
               ],
               onTap: (i) => _open(context, payments[i], reload),

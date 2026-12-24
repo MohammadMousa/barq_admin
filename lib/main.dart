@@ -10,6 +10,7 @@ import 'pages/audit.dart';
 import 'pages/customers.dart';
 import 'pages/drivers.dart';
 import 'pages/finance.dart';
+import 'pages/insights.dart';
 import 'pages/login.dart';
 import 'pages/overview.dart';
 import 'pages/payments.dart';
@@ -46,6 +47,7 @@ class AdminApp extends StatefulWidget {
 class _AdminAppState extends State<AdminApp> {
   final _navigator = GlobalKey<NavigatorState>();
   late Locale _locale = Locale(widget.preferences.getString('language') ?? 'en');
+  late ThemeMode _mode = widget.preferences.getString('theme') == 'dark' ? ThemeMode.dark : ThemeMode.light;
 
   @override
   void initState() {
@@ -79,8 +81,14 @@ class _AdminAppState extends State<AdminApp> {
     widget.preferences.setString('language', _locale.languageCode);
   }
 
+  void _toggleTheme() {
+    setState(() => _mode = _mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark);
+    widget.preferences.setString('theme', _mode == ThemeMode.dark ? 'dark' : 'light');
+  }
+
   @override
   Widget build(BuildContext context) {
+    formatLanguage = _locale.languageCode;
     return MaterialApp(
       title: 'Barq Admin',
       navigatorKey: _navigator,
@@ -88,23 +96,34 @@ class _AdminAppState extends State<AdminApp> {
       locale: _locale,
       localizationsDelegates: S.localizationsDelegates,
       supportedLocales: S.supportedLocales,
-      theme: ThemeData(
-        colorSchemeSeed: Colors.indigo,
-        inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder(), isDense: true),
-      ),
+      theme: appTheme(Brightness.light),
+      darkTheme: appTheme(Brightness.dark),
+      themeMode: _mode,
       home: widget.api.token == null
-          ? LoginPage(api: widget.api, onSignedIn: _signedIn, onToggleLanguage: _toggleLanguage)
-          : Shell(api: widget.api, onSignOut: _signOut, onToggleLanguage: _toggleLanguage),
+          ? LoginPage(
+              api: widget.api,
+              onSignedIn: _signedIn,
+              onToggleLanguage: _toggleLanguage,
+              onToggleTheme: _toggleTheme,
+            )
+          : Shell(api: widget.api, onSignOut: _signOut, onToggleLanguage: _toggleLanguage, onToggleTheme: _toggleTheme),
     );
   }
 }
 
 class Shell extends StatefulWidget {
-  const Shell({super.key, required this.api, required this.onSignOut, required this.onToggleLanguage});
+  const Shell({
+    super.key,
+    required this.api,
+    required this.onSignOut,
+    required this.onToggleLanguage,
+    required this.onToggleTheme,
+  });
 
   final Api api;
   final VoidCallback onSignOut;
   final VoidCallback onToggleLanguage;
+  final VoidCallback onToggleTheme;
 
   @override
   State<Shell> createState() => _ShellState();
@@ -118,6 +137,7 @@ class _ShellState extends State<Shell> {
     final api = widget.api;
     final pages = <(String, IconData, Widget Function())>[
       (tr(context, 'Overview', 'نظرة عامة'), Icons.dashboard, () => OverviewPage(api: api)),
+      (tr(context, 'Insights', 'التحليلات'), Icons.insights, () => InsightsPage(api: api)),
       (tr(context, 'Drivers', 'السائقون'), Icons.badge, () => DriversPage(api: api)),
       (tr(context, 'Customers', 'العملاء'), Icons.people, () => CustomersPage(api: api)),
       (tr(context, 'Trips', 'الرحلات'), Icons.route, () => TripsPage(api: api)),
@@ -129,11 +149,17 @@ class _ShellState extends State<Shell> {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     void select(int i) => setState(() => _page = i);
 
-    return Scaffold(
+    final page = Scaffold(
       appBar: AppBar(
-        title: Text('${tr(context, 'Barq', 'برق')} · ${pages[_page].$1}'),
+        // The side rail carries the name; without it the title does.
+        title: Text(wide ? pages[_page].$1 : '${tr(context, 'Barq', 'برق')} · ${pages[_page].$1}'),
         actions: [
           TextButton(onPressed: widget.onToggleLanguage, child: Text(S.of(context).language)),
+          IconButton(
+            tooltip: tr(context, 'Dark mode', 'الوضع الداكن'),
+            onPressed: widget.onToggleTheme,
+            icon: Icon(Theme.of(context).brightness == Brightness.dark ? Icons.light_mode : Icons.dark_mode),
+          ),
           IconButton(tooltip: S.of(context).signOut, onPressed: widget.onSignOut, icon: const Icon(Icons.logout)),
         ],
       ),
@@ -155,23 +181,81 @@ class _ShellState extends State<Shell> {
                 ],
               ),
             ),
-      body: Row(
-        children: [
-          if (wide) ...[
-            NavigationRail(
-              selectedIndex: _page,
-              onDestinationSelected: select,
-              labelType: NavigationRailLabelType.all,
-              scrollable: true,
-              destinations: [for (final p in pages) NavigationRailDestination(icon: Icon(p.$2), label: Text(p.$1))],
+      // The key rebuilds the page, so changing pages always loads fresh data.
+      body: KeyedSubtree(key: ValueKey(_page), child: pages[_page].$3()),
+    );
+    if (!wide) return page;
+    return Row(
+      children: [
+        _Rail(items: [for (final p in pages) (p.$1, p.$2)], selected: _page, onSelected: select),
+        Expanded(child: page),
+      ],
+    );
+  }
+}
+
+/// The dashboard's side rail: the mark, then the pages. The open page has a spark edge.
+class _Rail extends StatelessWidget {
+  const _Rail({required this.items, required this.selected, required this.onSelected});
+
+  final List<(String, IconData)> items;
+  final int selected;
+  final void Function(int) onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final text = Theme.of(context).textTheme.bodyMedium!;
+    return Material(
+      color: tokens.rail,
+      child: SizedBox(
+        width: 200,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 8, bottom: 16),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: BarqWordmark(tr(context, 'Barq', 'برق'), color: tokens.railInk),
+              ),
             ),
-            const VerticalDivider(width: 1),
+            for (var i = 0; i < items.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Semantics(
+                  selected: i == selected,
+                  child: InkWell(
+                    onTap: () => onSelected(i),
+                    borderRadius: BorderRadius.circular(tokens.radius),
+                    child: Ink(
+                      decoration: BoxDecoration(
+                        color: i == selected ? tokens.railInk.withValues(alpha: 0.12) : null,
+                        borderRadius: BorderRadius.circular(tokens.radius),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(width: 3, height: 40, color: i == selected ? tokens.spark : null),
+                          const SizedBox(width: 9),
+                          Icon(items[i].$2, size: 20, color: tokens.railInk),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              items[i].$1,
+                              style: text.copyWith(
+                                color: tokens.railInk,
+                                fontWeight: i == selected ? FontWeight.w600 : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
-          // The key rebuilds the page, so changing pages always loads fresh data.
-          Expanded(
-            child: KeyedSubtree(key: ValueKey(_page), child: pages[_page].$3()),
-          ),
-        ],
+        ),
       ),
     );
   }
