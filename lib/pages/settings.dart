@@ -22,7 +22,51 @@ String settingName(BuildContext context, String key) => switch (key) {
   'customer_cancel_until' => tr(context, 'Customer may cancel until', 'يمكن للعميل الإلغاء حتى'),
   'driver_cancel_until' => tr(context, 'Driver may cancel until', 'يمكن للسائق الإلغاء حتى'),
   'address_search_enabled' => tr(context, 'Address search', 'البحث عن العناوين'),
+  'feature_bidding' => tr(context, 'Price bidding', 'المزايدة على السعر'),
+  'feature_cash_payment' => tr(context, 'Cash payment', 'الدفع نقدًا'),
+  'feature_online_payment' => tr(context, 'Online payment', 'الدفع الإلكتروني'),
+  'feature_scheduled_rides' => tr(context, 'Scheduled rides', 'الرحلات المجدولة'),
+  'feature_multiple_stops' => tr(context, 'Multiple stops', 'محطات متعددة'),
+  'scheduled_min_lead_minutes' => tr(context, 'Book at least this far ahead (minutes)', 'أقل مهلة للحجز (بالدقائق)'),
+  'scheduled_max_days' => tr(context, 'Book at most this far ahead (days)', 'أبعد موعد للحجز (بالأيام)'),
+  'scheduled_open_minutes' => tr(
+    context,
+    'Look for drivers before pickup (minutes)',
+    'بدء البحث عن سائق قبل الموعد (بالدقائق)',
+  ),
+  'scheduled_max_pending' => tr(
+    context,
+    'Waiting bookings per customer (bookings)',
+    'الحجوزات المنتظرة لكل عميل (عدد الحجوزات)',
+  ),
+  'max_stops' => tr(context, 'Most stops per ride', 'أقصى عدد محطات في الرحلة'),
+  'platform_name_en' => tr(context, 'Platform name (English)', 'اسم المنصة (بالإنجليزية)'),
+  'platform_name_ar' => tr(context, 'Platform name (Arabic)', 'اسم المنصة (بالعربية)'),
+  'support_contact' => tr(context, 'Support email or phone', 'بريد أو هاتف الدعم'),
   _ => key,
+};
+
+/// One line under a feature's switch; null for the other settings.
+String? settingDescription(BuildContext context, String key) => switch (key) {
+  'support_contact' => tr(context, 'Written into the page templates.', 'يُكتب في قوالب الصفحات.'),
+  'feature_bidding' => tr(
+    context,
+    'Drivers may offer another price. Off: they can only accept the proposed price.',
+    'يمكن للسائق عرض سعر آخر. عند الإيقاف: يمكنه قبول السعر المقترح فقط.',
+  ),
+  'feature_cash_payment' => tr(context, 'Customers can pay in cash.', 'يمكن للعملاء الدفع نقدًا.'),
+  'feature_online_payment' => tr(
+    context,
+    'Customers can pay with the online payment methods.',
+    'يمكن للعملاء الدفع بطرق الدفع الإلكتروني.',
+  ),
+  'feature_scheduled_rides' => tr(context, 'A request can be booked for a later time.', 'يمكن حجز طلب لوقت لاحق.'),
+  'feature_multiple_stops' => tr(
+    context,
+    'A request can have stops between pickup and destination.',
+    'يمكن أن يتضمن الطلب محطات بين نقطة الانطلاق والوجهة.',
+  ),
+  _ => null,
 };
 
 class SettingsPage extends StatelessWidget {
@@ -132,6 +176,22 @@ class SettingsPage extends StatelessWidget {
           'address_search_enabled',
         ],
       ),
+      (tr(context, 'Platform', 'المنصة'), ['platform_name_en', 'platform_name_ar', 'support_contact']),
+      (
+        tr(context, 'Features', 'المزايا'),
+        [
+          'feature_bidding',
+          'feature_cash_payment',
+          'feature_online_payment',
+          'feature_scheduled_rides',
+          'feature_multiple_stops',
+        ],
+      ),
+      (
+        tr(context, 'Scheduled rides', 'الرحلات المجدولة'),
+        ['scheduled_min_lead_minutes', 'scheduled_max_days', 'scheduled_open_minutes', 'scheduled_max_pending'],
+      ),
+      (tr(context, 'Multiple stops', 'محطات متعددة'), ['max_stops']),
       (
         tr(context, 'Requests and offers', 'الطلبات والعروض'),
         [
@@ -164,13 +224,32 @@ class SettingsPage extends StatelessWidget {
       if (setting['value'] == 'true' || setting['value'] == 'false') {
         return SwitchListTile(
           title: Text(label(key)),
+          subtitle: switch (settingDescription(context, key)) {
+            final text? => Text(text),
+            null => null,
+          },
           value: setting['value'] == 'true',
           onChanged: (v) => _put(context, 'settings', {key: '$v'}, reload),
         );
       }
+      // Free text is sent as typed: the digit and decimal-mark conversion is for figures.
+      final text = key.startsWith('platform_name_') || key == 'support_contact';
+      final shown = _settingValue(context, key, setting['value'], countryNames);
       return ListTile(
+        // A feature's own rules mean nothing while the feature is switched off.
+        enabled: switch (key) {
+          'max_stops' => settings['feature_multiple_stops']?['value'] == 'true',
+          _ when key.startsWith('scheduled_') => settings['feature_scheduled_rides']?['value'] == 'true',
+          _ => true,
+        },
         title: Text(label(key)),
-        subtitle: Text(_settingValue(context, key, setting['value'], countryNames), textAlign: TextAlign.start),
+        subtitle: Text(
+          [
+            if (shown.isEmpty) tr(context, 'Not set', 'غير محدد') else if (text) isolate(shown) else shown,
+            ?settingDescription(context, key),
+          ].join('\n'),
+          textAlign: TextAlign.start,
+        ),
         trailing: const Icon(Icons.edit),
         onTap: () async {
           final answer = await askForm(context, _settingName(context, key), [
@@ -182,7 +261,8 @@ class SettingsPage extends StatelessWidget {
             ),
           ]);
           if (answer == null || !context.mounted) return;
-          await _put(context, 'settings', {key: westernDigits(answer['value'] as String)}, reload);
+          final value = answer['value'] as String;
+          await _put(context, 'settings', {key: text ? value.trim() : westernDigits(value)}, reload);
         },
       );
     }

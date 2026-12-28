@@ -47,6 +47,84 @@ class TripTable extends StatelessWidget {
   }
 }
 
+/// Bookings waiting for their time, soonest first. Times are the country's, whatever the browser's zone is.
+class _ScheduledRequests extends StatelessWidget {
+  const _ScheduledRequests({required this.api});
+
+  final Api api;
+
+  Future<List<dynamic>> _load() async {
+    final config = await api.get('/api/public/config') as Map<String, dynamic>;
+    countryTimeZone = '${(config['country'] as Map?)?['timezone'] ?? ''}';
+    return await api.get('/api/admin/requests/scheduled') as List<dynamic>;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Loader<List<dynamic>>(
+      every: const Duration(seconds: 10),
+      load: _load,
+      builder: (context, rows, reload) => SingleChildScrollView(
+        child: DataList(
+          columns: [
+            '#',
+            tr(context, 'Scheduled for', 'الموعد'),
+            tr(context, 'Service', 'الخدمة'),
+            tr(context, 'Customer', 'العميل'),
+            tr(context, 'Phone', 'الهاتف'),
+            tr(context, 'Price', 'السعر'),
+            tr(context, 'Distance', 'المسافة'),
+            tr(context, 'Stops', 'المحطات'),
+            tr(context, 'Map', 'الخريطة'),
+          ],
+          rows: [
+            for (final r in rows.cast<Map<String, dynamic>>())
+              [
+                '${r['id']}',
+                zoneText(r['scheduledAt']),
+                r['service'] == 'PARCEL' ? S.of(context).parcel : S.of(context).ride,
+                r['customerName'],
+                phoneText(r['customerPhone']),
+                money(r['proposedPrice'], '${r['currency']}'),
+                kmText(r['distanceMetres']),
+                count(stopsOf(r).length),
+                IconButton(icon: const Icon(Icons.map), onPressed: () => showRoute(context, r)),
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The stops under the map, numbered in visiting order and ticked once reached.
+class _StopList extends StatelessWidget {
+  const _StopList({required this.stops});
+
+  final List<Map<String, dynamic>> stops;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 160),
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          for (final (i, stop) in stops.indexed)
+            ListTile(
+              dense: true,
+              leading: CircleAvatar(radius: 12, child: Text('${i + 1}')),
+              title: Text(isolate('${stop['address'] ?? S.of(context).stopLabel('${i + 1}')}')),
+              trailing: stop['reachedAt'] == null
+                  ? null
+                  : Icon(Icons.check_circle, color: context.tokens.ok, semanticLabel: S.of(context).stopReached),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 Future<void> showRoute(BuildContext context, Map<String, dynamic> trip) => showDialog<void>(
   context: context,
   builder: (context) => Dialog(
@@ -60,9 +138,15 @@ Future<void> showRoute(BuildContext context, Map<String, dynamic> trip) => showD
               appId: 'com.barq.barq_admin',
               pickup: point(trip, 'pickup'),
               dropoff: point(trip, 'dropoff'),
+              stopMarks: stopsOf(trip),
               driver: trip['driverLat'] == null ? null : point(trip, 'driver'),
             ),
           ),
+          if (stopsOf(trip).isNotEmpty)
+            _StopList(
+              stops: (trip['stops'] as List).cast<Map<String, dynamic>>().toList()
+                ..sort((a, b) => (a['position'] as num).compareTo(b['position'] as num)),
+            ),
           OverflowBar(
             children: [TextButton(onPressed: () => Navigator.pop(context), child: Text(S.of(context).ok))],
           ),
@@ -99,13 +183,14 @@ class _TripsPageState extends State<TripsPage> {
       '': tr(context, 'All', 'الكل'),
     };
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Column(
         children: [
           TabBar(
             tabs: [
               Tab(text: tr(context, 'Trips', 'الرحلات')),
               Tab(text: tr(context, 'Open requests', 'طلبات مفتوحة')),
+              Tab(text: tr(context, 'Scheduled', 'المجدولة')),
             ],
           ),
           Expanded(
@@ -172,6 +257,7 @@ class _TripsPageState extends State<TripsPage> {
                     ),
                   ),
                 ),
+                _ScheduledRequests(api: widget.api),
               ],
             ),
           ),

@@ -70,6 +70,8 @@ String auditAction(BuildContext context, Object? action) {
     'DRIVER_PENDING': ('Driver sent back to review', 'إعادة سائق للمراجعة'),
     'DOCUMENT_APPROVED': ('Document approved', 'اعتماد مستند'),
     'DOCUMENT_REJECTED': ('Document rejected', 'رفض مستند'),
+    'PAGE_PUBLISHED': ('Page published', 'نشر صفحة'),
+    'PAGE_RESTORED': ('Page version restored', 'استعادة إصدار صفحة'),
   };
   final name = names['$action'];
   if (name != null) return tr(context, name.$1, name.$2);
@@ -117,7 +119,12 @@ String _structuredDetails(BuildContext context, Map<String, dynamic> entry) {
   final type = '${entry['subjectType'] ?? ''}';
   final note = '${entry['note'] ?? ''}';
   final parts = <String>[];
-  if (type == 'SETTING' && note.isNotEmpty) {
+  if (type == 'PAGE' && note.isNotEmpty) {
+    // The note is the page and its language: "privacy ar".
+    final words = note.split(' ');
+    parts.add(pageTitle(words.first, Localizations.localeOf(context).languageCode));
+    if (words.length > 1) parts.add(words[1] == 'ar' ? 'العربية' : 'English');
+  } else if (type == 'SETTING' && note.isNotEmpty) {
     parts.add(settingName(context, note));
   } else {
     if (entry['subject'] != null) {

@@ -14,6 +14,7 @@ import 'pages/insights.dart';
 import 'pages/login.dart';
 import 'pages/overview.dart';
 import 'pages/payments.dart';
+import 'pages/policy_pages.dart';
 import 'pages/settings.dart';
 import 'pages/trips.dart';
 
@@ -143,6 +144,7 @@ class _ShellState extends State<Shell> {
       (tr(context, 'Trips', 'الرحلات'), Icons.route, () => TripsPage(api: api)),
       (tr(context, 'Finance', 'المالية'), Icons.account_balance, () => FinancePage(api: api)),
       (tr(context, 'Payments', 'المدفوعات'), Icons.credit_card, () => PaymentsPage(api: api)),
+      (tr(context, 'Pages', 'الصفحات'), Icons.article, () => PolicyPages(api: api)),
       (tr(context, 'Settings', 'الإعدادات'), Icons.settings, () => SettingsPage(api: api)),
       (tr(context, 'Audit log', 'سجل التدقيق'), Icons.fact_check, () => AuditPage(api: api)),
     ];
