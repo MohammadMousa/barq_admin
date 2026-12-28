@@ -97,11 +97,13 @@ class _EditorState extends State<_Editor> {
   @override
   void initState() {
     super.initState();
+    leaveGuard = _mayLeave;
     _load();
   }
 
   @override
   void dispose() {
+    if (leaveGuard == _mayLeave) leaveGuard = null;
     _text.dispose();
     super.dispose();
   }
@@ -262,9 +264,10 @@ class _EditorState extends State<_Editor> {
     await _run(() async => _show(await widget.api.post('$_path/versions/$id/restore')), done: done);
   }
 
+  Future<bool> _mayLeave() async => !_changed || await _ask(tr(context, 'Leave without saving?', 'المغادرة دون حفظ؟'));
+
   Future<void> _close() async {
-    if (_changed && !await _ask(tr(context, 'Leave without saving?', 'المغادرة دون حفظ؟'))) return;
-    widget.onClose();
+    if (await _mayLeave()) widget.onClose();
   }
 
   @override

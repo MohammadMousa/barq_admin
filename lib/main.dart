@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:barq_shared/barq_shared.dart';
@@ -16,6 +17,7 @@ import 'pages/overview.dart';
 import 'pages/payments.dart';
 import 'pages/policy_pages.dart';
 import 'pages/settings.dart';
+import 'pages/sos.dart';
 import 'pages/trips.dart';
 
 // config.json is read at start, so one build can be deployed against any server.
@@ -133,11 +135,38 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int _page = 0;
 
+  /// Open SOS alerts, shown in red on the navigation. There is no live event for them, so they are asked for.
+  int _openSos = 0;
+  Timer? _sosTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _countSos();
+    _sosTimer = Timer.periodic(const Duration(seconds: 15), (_) => _countSos());
+  }
+
+  @override
+  void dispose() {
+    _sosTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _countSos() async {
+    try {
+      final open = (await widget.api.get('/api/admin/sos?onlyOpen=true') as List).length;
+      if (mounted && open != _openSos) setState(() => _openSos = open);
+    } on ApiException {
+      // The last known count stays; the next round asks again.
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final api = widget.api;
     final pages = <(String, IconData, Widget Function())>[
       (tr(context, 'Overview', 'نظرة عامة'), Icons.dashboard, () => OverviewPage(api: api)),
+      (tr(context, 'SOS', 'الاستغاثة'), Icons.sos, () => SosPage(api: api, onChanged: _countSos)),
       (tr(context, 'Insights', 'التحليلات'), Icons.insights, () => InsightsPage(api: api)),
       (tr(context, 'Drivers', 'السائقون'), Icons.badge, () => DriversPage(api: api)),
       (tr(context, 'Customers', 'العملاء'), Icons.people, () => CustomersPage(api: api)),
@@ -149,10 +178,31 @@ class _ShellState extends State<Shell> {
       (tr(context, 'Audit log', 'سجل التدقيق'), Icons.fact_check, () => AuditPage(api: api)),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 900;
-    void select(int i) => setState(() => _page = i);
+    Future<void> select(int i) async {
+      if (i != _page && await mayLeave() && mounted) setState(() => _page = i);
+    }
+
+    // Which entry carries the alert count.
+    const sosPage = 1;
+    Widget icon(int i, Color? color) {
+      final plain = Icon(pages[i].$2, size: color == null ? null : 20, color: color);
+      return i == sosPage && _openSos > 0 ? Badge(label: Text(count(_openSos)), child: plain) : plain;
+    }
 
     final page = Scaffold(
       appBar: AppBar(
+        // With the rail hidden in a drawer, the menu button carries the alert.
+        leading: wide
+            ? null
+            : Builder(
+                builder: (context) => IconButton(
+                  tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
+                  onPressed: () => Scaffold.of(context).openDrawer(),
+                  icon: _openSos > 0
+                      ? Badge(label: Text(count(_openSos)), child: const Icon(Icons.menu))
+                      : const Icon(Icons.menu),
+                ),
+              ),
         // The side rail carries the name; without it the title does.
         title: Text(wide ? pages[_page].$1 : '${tr(context, 'Barq', 'برق')} · ${pages[_page].$1}'),
         actions: [
@@ -162,7 +212,13 @@ class _ShellState extends State<Shell> {
             onPressed: widget.onToggleTheme,
             icon: Icon(Theme.of(context).brightness == Brightness.dark ? Icons.light_mode : Icons.dark_mode),
           ),
-          IconButton(tooltip: S.of(context).signOut, onPressed: widget.onSignOut, icon: const Icon(Icons.logout)),
+          IconButton(
+            tooltip: S.of(context).signOut,
+            onPressed: () async {
+              if (await mayLeave()) widget.onSignOut();
+            },
+            icon: const Icon(Icons.logout),
+          ),
         ],
       ),
       drawer: wide
@@ -173,7 +229,7 @@ class _ShellState extends State<Shell> {
                   for (var i = 0; i < pages.length; i++)
                     ListTile(
                       selected: i == _page,
-                      leading: Icon(pages[i].$2),
+                      leading: icon(i, null),
                       title: Text(pages[i].$1),
                       onTap: () {
                         Navigator.pop(context);
@@ -189,7 +245,11 @@ class _ShellState extends State<Shell> {
     if (!wide) return page;
     return Row(
       children: [
-        _Rail(items: [for (final p in pages) (p.$1, p.$2)], selected: _page, onSelected: select),
+        _Rail(
+          items: [for (var i = 0; i < pages.length; i++) (pages[i].$1, icon(i, context.tokens.railInk))],
+          selected: _page,
+          onSelected: select,
+        ),
         Expanded(child: page),
       ],
     );
@@ -200,7 +260,7 @@ class _ShellState extends State<Shell> {
 class _Rail extends StatelessWidget {
   const _Rail({required this.items, required this.selected, required this.onSelected});
 
-  final List<(String, IconData)> items;
+  final List<(String, Widget)> items;
   final int selected;
   final void Function(int) onSelected;
 
@@ -239,7 +299,7 @@ class _Rail extends StatelessWidget {
                         children: [
                           Container(width: 3, height: 40, color: i == selected ? tokens.spark : null),
                           const SizedBox(width: 9),
-                          Icon(items[i].$2, size: 20, color: tokens.railInk),
+                          items[i].$2,
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(

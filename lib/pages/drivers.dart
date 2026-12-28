@@ -113,19 +113,21 @@ class DriverPage extends StatelessWidget {
 
   int get _id => driver['id'] as int;
 
-  Future<(Map<String, dynamic>, List<dynamic>)> _load() async {
+  Future<(Map<String, dynamic>, List<dynamic>, int)> _load() async {
     final detail = await api.get('/api/admin/drivers/$_id') as Map<String, dynamic>;
     final config = await api.get('/api/public/config') as Map<String, dynamic>;
-    return (detail, config['documentTypes'] as List<dynamic>);
+    final admin = await api.get('/api/admin/config') as Map<String, dynamic>;
+    final warn = (admin['settings'] as List).where((x) => x['key'] == 'document_expiry_warn_days').firstOrNull;
+    return (detail, config['documentTypes'] as List<dynamic>, int.tryParse('${warn?['value']}') ?? 14);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text('${driver['fullName']}')),
-      body: Loader<(Map<String, dynamic>, List<dynamic>)>(
+      body: Loader<(Map<String, dynamic>, List<dynamic>, int)>(
         load: _load,
-        builder: (context, data, reload) => _body(context, data.$1, data.$2, reload),
+        builder: (context, data, reload) => _body(context, data.$1, data.$2, data.$3, reload),
       ),
     );
   }
@@ -144,7 +146,13 @@ class DriverPage extends StatelessWidget {
     await reload();
   }
 
-  Widget _body(BuildContext context, Map<String, dynamic> detail, List<dynamic> types, Future<void> Function() reload) {
+  Widget _body(
+    BuildContext context,
+    Map<String, dynamic> detail,
+    List<dynamic> types,
+    int warnDays,
+    Future<void> Function() reload,
+  ) {
     final profile = detail['profile'] as Map<String, dynamic>;
     final documents = (detail['documents'] as List).cast<Map<String, dynamic>>();
     final wallet = detail['wallet'] as Map<String, dynamic>;
@@ -199,11 +207,18 @@ class DriverPage extends StatelessWidget {
             tr(context, 'Document', 'المستند'),
             tr(context, 'Status', 'الحالة'),
             tr(context, 'Uploaded', 'تاريخ الرفع'),
+            tr(context, 'Expires', 'تاريخ الانتهاء'),
             '',
           ],
           rows: [
             for (final type in types.cast<Map<String, dynamic>>())
-              _documentRow(context, type, documents.where((d) => d['type'] == type['key']).firstOrNull, reload),
+              _documentRow(
+                context,
+                type,
+                documents.where((d) => d['type'] == type['key']).firstOrNull,
+                warnDays,
+                reload,
+              ),
           ],
         ),
         title(tr(context, 'Money', 'الحساب المالي')),
@@ -304,12 +319,13 @@ class DriverPage extends StatelessWidget {
     BuildContext context,
     Map<String, dynamic> type,
     Map<String, dynamic>? sent,
+    int warnDays,
     Future<void> Function() reload,
   ) {
     final s = S.of(context);
     final required = type['required'] == true || type['required'] == 1;
     final name = localName(context, type) + (required ? '' : ' (${s.optional})');
-    if (sent == null) return [name, s.docMissing, '', ''];
+    if (sent == null) return [name, s.docMissing, '', '', ''];
     final status = StatusChip(
       switch (sent['status']) {
         'APPROVED' => s.docApproved,
@@ -324,7 +340,15 @@ class DriverPage extends StatelessWidget {
     );
     Future<void> review(String verdict) async {
       String? note;
-      if (verdict == 'REJECTED') {
+      String? expiresOn;
+      if (verdict == 'APPROVED' && _yes(sent['hasExpiry'])) {
+        final answer = await showDialog<({String? date})>(
+          context: context,
+          builder: (_) => _ApproveDialog(name: name),
+        );
+        if (answer == null) return;
+        expiresOn = answer.date;
+      } else if (verdict == 'REJECTED') {
         final answer = await askForm(context, name, [Field('note', tr(context, 'Reason', 'السبب'), '')]);
         if (answer == null) return;
         note = answer['note'] as String;
@@ -332,7 +356,11 @@ class DriverPage extends StatelessWidget {
       if (!context.mounted) return;
       final done = await run(
         context,
-        () => api.post('/api/admin/documents/${sent['id']}/review', {'status': verdict, 'note': note}),
+        () => api.post('/api/admin/documents/${sent['id']}/review', {
+          'status': verdict,
+          'note': note,
+          'expiresOn': ?expiresOn,
+        }),
       );
       if (done && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -352,6 +380,7 @@ class DriverPage extends StatelessWidget {
       name,
       status,
       dateTime(sent['uploadedAt']),
+      _expiry(context, sent['expiresOn'], warnDays),
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -375,6 +404,90 @@ class DriverPage extends StatelessWidget {
         ],
       ),
     ];
+  }
+}
+
+bool _yes(Object? value) => value == true || value == 1;
+
+/// The expiry date with a chip once it is near or past; nothing when none was recorded.
+Widget _expiry(BuildContext context, Object? expiresOn, int warnDays) {
+  final date = DateTime.tryParse('$expiresOn');
+  if (date == null) return const Text('');
+  final now = DateTime.now();
+  // Whole calendar days, counted in UTC so a clock change cannot shorten one.
+  final left = DateTime.utc(
+    date.year,
+    date.month,
+    date.day,
+  ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(isolateLtr(_day(date))),
+      if (left <= warnDays) ...[
+        const SizedBox(width: 8),
+        left <= 0
+            ? StatusChip(tr(context, 'Expired', 'منتهي'), kind: 'bad')
+            : StatusChip(tr(context, 'Expires soon', 'ينتهي قريبًا'), kind: 'warn'),
+      ],
+    ],
+  );
+}
+
+String _day(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// Approving a document that runs out: the date read off it, which may be left empty.
+class _ApproveDialog extends StatefulWidget {
+  const _ApproveDialog({required this.name});
+
+  final String name;
+
+  @override
+  State<_ApproveDialog> createState() => _ApproveDialogState();
+}
+
+class _ApproveDialogState extends State<_ApproveDialog> {
+  DateTime? _date;
+
+  Future<void> _pick() async {
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: tomorrow,
+      lastDate: DateTime(now.year + 30),
+      initialDate: _date ?? tomorrow,
+      initialDatePickerMode: DatePickerMode.year,
+    );
+    if (picked != null && mounted) setState(() => _date = picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final date = _date;
+    return AlertDialog(
+      title: Text(widget.name),
+      content: SizedBox(
+        width: 380,
+        child: ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.event),
+          title: Text(tr(context, 'Expiry date on the document', 'تاريخ الانتهاء المكتوب على المستند')),
+          subtitle: Text(date == null ? tr(context, 'Not set', 'غير محدد') : isolateLtr(_day(date))),
+          trailing: date == null
+              ? null
+              : IconButton(onPressed: () => setState(() => _date = null), icon: const Icon(Icons.clear)),
+          onTap: _pick,
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(S.of(context).cancel)),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, (date: date == null ? null : _day(date))),
+          child: Text(tr(context, 'Approve', 'اعتماد')),
+        ),
+      ],
+    );
   }
 }
 

@@ -234,6 +234,11 @@ String _cell(Object? cell) {
   return _figure.hasMatch(text) ? isolateLtr(text) : text;
 }
 
+/// Set by a screen holding unsaved work; asks whether it may be left. The shell calls it before leaving a screen.
+Future<bool> Function()? leaveGuard;
+
+Future<bool> mayLeave() async => await leaveGuard?.call() ?? true;
+
 /// A phone number, kept left to right in Arabic too.
 Widget phoneText(Object? phone) => Text('${phone ?? ''}', textDirection: TextDirection.ltr);
 

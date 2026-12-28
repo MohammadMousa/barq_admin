@@ -43,6 +43,11 @@ String settingName(BuildContext context, String key) => switch (key) {
   'platform_name_en' => tr(context, 'Platform name (English)', 'اسم المنصة (بالإنجليزية)'),
   'platform_name_ar' => tr(context, 'Platform name (Arabic)', 'اسم المنصة (بالعربية)'),
   'support_contact' => tr(context, 'Support email or phone', 'بريد أو هاتف الدعم'),
+  'document_expiry_warn_days' => tr(
+    context,
+    'Warn before a document expires (days)',
+    'التنبيه قبل انتهاء المستند (بالأيام)',
+  ),
   _ => key,
 };
 
@@ -204,7 +209,10 @@ class SettingsPage extends StatelessWidget {
         ],
       ),
       (tr(context, 'Cancellation', 'الإلغاء'), ['customer_cancel_until', 'driver_cancel_until']),
-      (tr(context, 'Accounts and alerts', 'الحسابات والتنبيهات'), ['session_cap', 'notify_telegram_enabled']),
+      (
+        tr(context, 'Accounts and alerts', 'الحسابات والتنبيهات'),
+        ['session_cap', 'notify_telegram_enabled', 'document_expiry_warn_days'],
+      ),
     ];
     final settings = {
       for (final x in (config['settings'] as List).cast<Map<String, dynamic>>().where(

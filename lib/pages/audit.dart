@@ -54,6 +54,7 @@ String auditAction(BuildContext context, Object? action) {
     'RATING_HIDDEN': ('Rating hidden', 'إخفاء تقييم'),
     'RATING_RESTORED': ('Rating restored', 'استعادة تقييم'),
     'PAYMENT_NEEDS_REFUND': ('Payment must be refunded', 'دفعة يجب ردها'),
+    'PAYMENT_RECONCILED': ('Late payment found', 'تم العثور على دفعة متأخرة'),
     'PAID_CASH_INSTEAD': ('Customer paid cash instead', 'دفع العميل نقدًا بدلًا من ذلك'),
     'REFUND_REQUESTED': ('Refund requested', 'طلب رد مبلغ'),
     'REFUND_RESOLVED': ('Refund resolved', 'حسم رد مبلغ'),
@@ -70,6 +71,9 @@ String auditAction(BuildContext context, Object? action) {
     'DRIVER_PENDING': ('Driver sent back to review', 'إعادة سائق للمراجعة'),
     'DOCUMENT_APPROVED': ('Document approved', 'اعتماد مستند'),
     'DOCUMENT_REJECTED': ('Document rejected', 'رفض مستند'),
+    'DOCUMENT_EXPIRED': ('Document expired', 'انتهاء صلاحية مستند'),
+    'SOS_RAISED': ('SOS raised', 'إطلاق نداء استغاثة'),
+    'SOS_RESOLVED': ('SOS resolved', 'إنهاء نداء استغاثة'),
     'PAGE_PUBLISHED': ('Page published', 'نشر صفحة'),
     'PAGE_RESTORED': ('Page version restored', 'استعادة إصدار صفحة'),
   };
